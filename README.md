@@ -27,6 +27,10 @@ RopeCanvas is built from its source at the commit in `package-lock.json`, and th
 2. `npm run build` checks the types, `npm test` the rest.
 3. Raise `<version>` in `appinfo/info.xml`: browsers then load the new scripts.
 
+## Bugs and changes
+
+Please report bugs [on GitHub](https://github.com/Fabi2607/nextcloud-rope-canvas/issues). The repository there is a copy of [the one on Forgejo](https://git.tsaro.io/RopeCanvas/nextcloud-rope-canvas), which overwrites it: changes are merged on Forgejo.
+
 ## Publishing
 
 In the [Nextcloud app store](https://nextcloudappstore.readthedocs.io/en/latest/developer.html). Once, and by a person, not a program:
