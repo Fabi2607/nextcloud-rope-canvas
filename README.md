@@ -27,6 +27,22 @@ RopeCanvas is built from its source at the commit in `package-lock.json`, and th
 2. `npm run build` checks the types, `npm test` the rest.
 3. Raise `<version>` in `appinfo/info.xml`: browsers then load the new scripts.
 
+## Publishing
+
+In the [Nextcloud app store](https://nextcloudappstore.readthedocs.io/en/latest/developer.html). Once, and by a person, not a program:
+
+1. An account at https://apps.nextcloud.com with a verified address. The name and address of the account become public with the next step.
+2. “Submit app for review”: the app ID `ropecanvas`, this repository, and “Generate key and CSR”. Put the key into `~/.nextcloud/certificates/ropecanvas.key`, keep a copy in a safe place, and never commit it: with a new key, all earlier releases are deleted from the store.
+3. When the certificate is approved, put it into `~/.nextcloud/certificates/ropecanvas.crt`, and register the app in the store.
+
+For each release:
+
+1. Raise the version in `appinfo/info.xml` and `package.json` (`npm install` brings it into the lock file), describe it in `CHANGELOG.md`, and commit.
+2. `./start.sh`, then `npm test`.
+3. `npm run release` builds, signs and packs `build/release/ropecanvas.tar.gz`. It uploads nothing, and says what to enter where.
+
+The screenshots in the store come from `screenshots/` on `main`.
+
 ## How it works
 
 - `lib/` and `templates/` are the PHP side: one page, and a listener that adds `src/files.ts` to Files. It stores nothing.
@@ -45,4 +61,8 @@ RopeCanvas is built from its source at the commit in `package-lock.json`, and th
 - Saving to Nextcloud by itself, and noticing changes of others before saving.
 - Following a file that was moved or renamed: open it from its new place.
 - Content packs for everybody; each user imports them in their browser.
-- A preview picture or an icon of its own in Files, translations, and signing for the app store.
+- A preview picture or an icon of its own in Files, and translations.
+
+## Licence
+
+[AGPL-3.0-or-later](LICENSE), as the app contains parts of Nextcloud’s own packages. RopeCanvas itself is under the MIT licence.
