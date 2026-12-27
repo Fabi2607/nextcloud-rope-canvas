@@ -3,13 +3,31 @@
     <id>ropecanvas</id>
     <name>RopeCanvas</name>
     <summary>Draw rope systems for mountain and cave rescue</summary>
-    <description>Opens RopeCanvas drawings and documents from Files, and saves them there.</description>
+    <description><![CDATA[Draw rope systems for mountain and cave rescue, and keep the drawings in Nextcloud.
+
+- **Draw** anchors, belays, hauling systems and lowering systems with ropes, knots and gear that snap together, step by step.
+- **Write** notices and whole handbooks with these drawings, and print them.
+- **Estimate forces** in a drawing. RopeCanvas says what the estimate leaves out, and never rates a system as safe or unsafe.
+- **Work together:** drawings and documents open from Files with a click. A handbook is a folder with a file for each chapter, so several people can work on it. What others changed is brought in when you save, and you are asked where both changed the same.
+
+Sharing, permissions and earlier versions are those of Nextcloud. Everything stays in your browser and your Nextcloud: the app sends nothing anywhere else.
+
+RopeCanvas draws. It does not replace training, and does not check whether what you draw holds.]]></description>
     <version>0.1.0</version>
-    <licence>MIT</licence>
+    <licence>AGPL-3.0-or-later</licence>
     <author>RopeCanvas</author>
     <namespace>RopeCanvas</namespace>
+    <documentation>
+        <admin>https://git.tsaro.io/RopeCanvas/nextcloud-rope-canvas#readme</admin>
+    </documentation>
     <category>files</category>
-    <bugs>https://rope-canvas.pages.dev</bugs>
+    <category>tools</category>
+    <website>https://rope-canvas.pages.dev</website>
+    <bugs>https://git.tsaro.io/RopeCanvas/nextcloud-rope-canvas/issues</bugs>
+    <repository type="git">https://git.tsaro.io/RopeCanvas/nextcloud-rope-canvas.git</repository>
+    <screenshot>https://git.tsaro.io/RopeCanvas/nextcloud-rope-canvas/raw/branch/main/screenshots/drawing.png</screenshot>
+    <screenshot>https://git.tsaro.io/RopeCanvas/nextcloud-rope-canvas/raw/branch/main/screenshots/handbook.png</screenshot>
+    <screenshot>https://git.tsaro.io/RopeCanvas/nextcloud-rope-canvas/raw/branch/main/screenshots/forces.png</screenshot>
     <dependencies>
         <nextcloud min-version="33" max-version="35"/>
     </dependencies>
