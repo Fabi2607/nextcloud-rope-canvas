@@ -23,7 +23,7 @@ RopeCanvas draws. It does not replace training, and does not check whether what 
     <category>files</category>
     <category>tools</category>
     <website>https://rope-canvas.pages.dev</website>
-    <bugs>https://git.tsaro.io/RopeCanvas/nextcloud-rope-canvas/issues</bugs>
+    <bugs>https://github.com/Fabi2607/nextcloud-rope-canvas/issues</bugs>
     <repository type="git">https://git.tsaro.io/RopeCanvas/nextcloud-rope-canvas.git</repository>
     <screenshot>https://git.tsaro.io/RopeCanvas/nextcloud-rope-canvas/raw/branch/main/screenshots/drawing.png</screenshot>
     <screenshot>https://git.tsaro.io/RopeCanvas/nextcloud-rope-canvas/raw/branch/main/screenshots/handbook.png</screenshot>
