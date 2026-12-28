@@ -301,6 +301,117 @@ test('says so when a file is gone', async ({ browser }) => {
   await expect(page.getByText('This file is no longer in Nextcloud.')).toBeVisible()
 })
 
+const lists = async (p: Page, tab: 'My designs' | 'Documents') => {
+  await p.getByRole('button', { name: 'Designs', exact: true }).click()
+  const d = p.getByRole('dialog', { name: 'Designs' })
+  await d.getByRole('button', { name: tab }).first().click()
+  return d
+}
+const move = async (from: string, to: string) => expect((await fetch(dav('anna', from), { method: 'MOVE', headers: { ...auth('anna'), Destination: dav('anna', to) } })).status).toBe(201)
+const gone = async (path: string) => expect((await fetch(dav('anna', path), { headers: auth('anna') })).status).toBe(404)
+
+test('a drawing opened from the lists is as it is in Nextcloud, also after it was moved', async ({ browser }) => {
+  const { page, errors } = await as(browser, 'anna')
+  const status = bar(page).getByRole('status')
+  await page.goto(`/index.php/apps/ropecanvas/?folder=${encodeURIComponent(`/${FOLDER}`)}`)
+  await title(page).fill('Listed')
+  await save(page)
+  await page.getByRole('dialog', { name: 'Save to Nextcloud' }).getByRole('button', { name: 'Save' }).click()
+  await expect(status).toHaveText('Saved in Nextcloud')
+  const file = `${FOLDER}/Listed.ropecanvas.json`, moved = `${FOLDER}/Handbooks/Renamed.ropecanvas.json`
+  const change = async (path: string, to: string) => {
+    const now = await saved('ben', path)
+    now.design.title = to
+    expect((await fetch(dav('ben', path), { method: 'PUT', headers: auth('ben'), body: JSON.stringify(now) })).ok).toBe(true)
+  }
+  const away = async () => { const d = await lists(page, 'My designs'); await d.getByRole('button', { name: 'New design' }).click(); await expect(bar(page)).toContainText('Not in Nextcloud yet') }
+
+  // The list says where it is, and whether it was changed here since.
+  await title(page).fill('Listed 2')
+  let d = await lists(page, 'My designs')
+  await expect(d.getByText(`Nextcloud, changed here since: /${FOLDER}/Listed`)).toBeVisible()
+  await d.getByRole('button', { name: 'Close' }).click()
+  await save(page)
+  await expect(status).toHaveText('Saved in Nextcloud')
+  await away()
+
+  // Changed by Ben only: his is brought in when it is opened from the list.
+  await change(file, 'Listed by Ben')
+  d = await lists(page, 'My designs')
+  await d.getByText(`Nextcloud: /${FOLDER}/Listed`).click()
+  await expect(title(page)).toHaveValue('Listed by Ben')
+  await expect(status).toHaveText('Saved in Nextcloud')
+
+  // Changed here as well: nothing happens until she asks for it.
+  await title(page).fill('Listed by Anna')
+  await expect(status).toHaveText('Changed since saved in Nextcloud')
+  await away()
+  await change(file, 'Ben once more')
+  d = await lists(page, 'My designs')
+  await d.getByText(`Nextcloud, changed here since: /${FOLDER}/Listed`).click()
+  await expect(status).toHaveText('Changed by others and here since saved in Nextcloud')
+  await expect(title(page)).toHaveValue('Listed by Anna')
+  await bar(page).getByRole('button', { name: 'Bring in their changes' }).click()
+  const question = page.getByRole('dialog', { name: 'Changed on both sides' })
+  await expect(question).toContainText('Ben once more')
+  await question.getByRole('combobox').selectOption('theirs')
+  await question.getByRole('button', { name: 'Import' }).click()
+  await expect(title(page)).toHaveValue('Ben once more')
+  await expect(status).toHaveText('Saved in Nextcloud')
+
+  // Moved and renamed while it is open: the save follows it.
+  await move(file, moved)
+  await title(page).fill('After the move')
+  await save(page)
+  await expect(status).toHaveText('Saved in Nextcloud')
+  await expect(bar(page)).toContainText('Renamed')
+  expect((await saved('anna', moved)).design.title).toBe('After the move')
+  await gone(file)
+
+  // Deleted: it can be saved in a new place.
+  await fetch(dav('anna', moved), { method: 'DELETE', headers: auth('anna') })
+  await page.reload()
+  await expect(status).toHaveText('No longer in Nextcloud')
+  await save(page)
+  const dialog = page.getByRole('dialog', { name: 'Save to Nextcloud' })
+  await expect(dialog.getByLabel('Folder')).toHaveValue(`/${FOLDER}/Handbooks`)
+  await dialog.getByLabel('Name').fill('Again')
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(status).toHaveText('Saved in Nextcloud')
+  expect((await saved('anna', `${FOLDER}/Handbooks/Again.ropecanvas.json`)).design.title).toBe('After the move')
+  expect(errors).toEqual([])
+})
+
+test('a handbook opened from the lists is as it is in Nextcloud, also after it was moved', async ({ browser }) => {
+  const { page, errors } = await as(browser, 'anna')
+  const status = bar(page).getByRole('status'), moved = `${FOLDER}/Moved handbook`
+  await open(page, `/${HANDBOOK}/handbook.ropecanvas.json`)
+  let d = await lists(page, 'Documents')
+  // The handbook and its chapters.
+  expect(await d.getByText(`Nextcloud: /${HANDBOOK}`).count()).toBeGreaterThan(1)
+  await d.getByRole('button', { name: 'New notice' }).click()
+  await expect(bar(page)).toContainText('Not in Nextcloud yet')
+
+  await move(HANDBOOK, moved)
+  const path = `${moved}/handbook.ropecanvas.json`
+  const book = async () => (await (await fetch(dav('ben', path), { headers: auth('ben') })).json()) as { documents: { title: { en: string } }[] }
+  const now = await book()
+  now.documents[0].title.en = 'Handbook by Ben'
+  expect((await fetch(dav('ben', path), { method: 'PUT', headers: auth('ben'), body: JSON.stringify(now) })).ok).toBe(true)
+  d = await lists(page, 'Documents')
+  await d.getByRole('list', { name: 'Handbooks' }).getByText(`Nextcloud: /${HANDBOOK}`).first().click()
+  await expect(docTitle(page)).toHaveValue('Handbook by Ben')
+  await expect(bar(page)).toContainText('Moved handbook')
+  await expect(status).toHaveText('Saved in Nextcloud')
+  await docTitle(page).fill('Handbook by both')
+  await expect(status).toHaveText('Changed since saved in Nextcloud')
+  await save(page)
+  await expect(status).toHaveText('Saved in Nextcloud')
+  expect((await book()).documents[0].title.en).toBe('Handbook by both')
+  await gone(HANDBOOK)
+  expect(errors).toEqual([])
+})
+
 const PACK = readFileSync('node_modules/rope-canvas/e2e/fixtures/test-content.ropecanvas-pack.json', 'utf8')
 const PACKS = `${FOLDER}/Packs`
 const putPack = async (name: string, file = 'team.ropecanvas-pack.json') => { const r = await fetch(dav('anna', `${PACKS}/${file}`), { method: 'PUT', headers: auth('anna'), body: JSON.stringify({ ...JSON.parse(PACK), name }) }); expect(r.ok).toBe(true) }
