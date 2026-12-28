@@ -6,7 +6,7 @@ const out = resolve(import.meta.dirname, 'build/ropecanvas/js')
 
 /**
  * Two builds, chosen with --mode: `app` is RopeCanvas with the bar for Nextcloud, `files` the script for Nextcloud's
- * Files. RopeCanvas comes as source from its repository, without any content packs: users import their own.
+ * Files. RopeCanvas comes as source from its repository, without any content packs: users bring their own.
  */
 export default defineConfig(({ mode }) => ({
   base: './',

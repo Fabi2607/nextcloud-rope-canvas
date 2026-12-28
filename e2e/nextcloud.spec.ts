@@ -143,7 +143,7 @@ test('a handbook is saved as a folder, and each user has a library of their own'
   await expect(dialog).toContainText('a file for each chapter')
   await dialog.getByLabel('Folder').fill(`/${FOLDER}/Handbooks/2026`)
   // It says so only once everything is there, however long the last file takes.
-  await page.route((u) => u.pathname.endsWith('/handbook.ropecanvas.json'), async (r) => { if (r.request().method() === 'PUT') { await expect(bar(page).getByRole('status')).toHaveText('Saving…'); await page.waitForTimeout(1000); await expect(bar(page).getByRole('status')).toHaveText('Saving…') } await r.continue() })
+  await page.route((u) => u.pathname.endsWith('/handbook.ropecanvas.json'), async (r) => { if (r.request().method() === 'PUT') { for (const wait of [1000, 0]) { await expect(bar(page).getByRole('status')).toHaveText(/^Writing \d+ of \d+ files…$/); await expect(dialog.locator('.nc-progress')).toHaveText(/^Writing/); await page.waitForTimeout(wait) } } await r.continue() })
   await dialog.getByRole('button', { name: 'Save' }).click()
   await expect(bar(page).getByRole('status')).toHaveText('Saved in Nextcloud')
   await page.unrouteAll()
@@ -221,6 +221,26 @@ test('a file that changes while a handbook is being saved is not written over', 
   expect(errors).toEqual([])
 })
 
+test('the file of a chapter that is taken out of a handbook goes with the next save', async ({ browser }) => {
+  const { page, errors } = await as(browser, 'anna')
+  await open(page, `/${HANDBOOK}/handbook.ropecanvas.json`)
+  const chapters = () => names('anna', `${HANDBOOK}/chapters`), before = await chapters()
+  // Somebody else's new chapter, which no handbook names yet.
+  const early = await (await fetch(dav('ben', `${HANDBOOK}/chapters/${before[0]}`), { headers: auth('ben') })).json() as { documents: { id: string }[] }
+  early.documents[0].id = 'early-chapter'
+  expect((await fetch(dav('ben', `${HANDBOOK}/chapters/early.ropecanvas.json`), { method: 'PUT', headers: auth('ben'), body: JSON.stringify(early) })).status).toBe(201)
+  const outline = page.getByRole('navigation', { name: 'Outline' })
+  await outline.locator('.outline-item').filter({ hasText: 'Chapter' }).last().click()
+  await outline.getByRole('button', { name: 'Delete' }).click()
+  await save(page)
+  await expect(page.locator('.toast')).toContainText(/unused files? removed/)
+  await expect(bar(page).getByRole('status')).toHaveText('Saved in Nextcloud')
+  const after = await chapters()
+  expect(after).toContain('early.ropecanvas.json')
+  expect(after.length).toBe(before.length)
+  expect(errors).toEqual([])
+})
+
 test('a first save that was interrupted goes on with the next one', async ({ browser }) => {
   const { page, errors } = await as(browser, 'anna')
   await page.goto('/index.php/apps/ropecanvas/')
@@ -279,4 +299,71 @@ test('says so when a file is gone', async ({ browser }) => {
   const { page } = await as(browser, 'ben')
   await page.goto('/index.php/apps/ropecanvas/?file=/nothing.ropecanvas.json')
   await expect(page.getByText('This file is no longer in Nextcloud.')).toBeVisible()
+})
+
+const PACK = readFileSync('node_modules/rope-canvas/e2e/fixtures/test-content.ropecanvas-pack.json', 'utf8')
+const PACKS = `${FOLDER}/Packs`
+const putPack = async (name: string, file = 'team.ropecanvas-pack.json') => { const r = await fetch(dav('anna', `${PACKS}/${file}`), { method: 'PUT', headers: auth('anna'), body: JSON.stringify({ ...JSON.parse(PACK), name }) }); expect(r.ok).toBe(true) }
+const content = async (p: Page) => {
+  await p.goto('/index.php/apps/ropecanvas/')
+  await p.getByRole('button', { name: 'Designs', exact: true }).click()
+  const d = p.getByRole('dialog', { name: 'Designs' })
+  await d.getByRole('button', { name: 'Content', exact: true }).click()
+  return d
+}
+
+test('content packs come from a folder, follow its changes, and go with it', async ({ browser }) => {
+  await fetch(dav('anna', PACKS), { method: 'MKCOL', headers: auth('anna') })
+  await putPack('Team pack')
+  const { page, errors } = await as(browser, 'ben')
+  let d = await content(page)
+  await d.getByRole('button', { name: 'Use packs from Nextcloud…' }).click()
+  const choice = d.getByRole('region', { name: 'Choose a folder with content packs' })
+  await expect(choice.getByRole('button', { name: 'Use the packs in this folder' })).toBeDisabled()
+  await choice.getByRole('button', { name: FOLDER, exact: true }).click()
+  await choice.getByRole('button', { name: 'Packs', exact: true }).click()
+  await expect(choice).toContainText('Content packs here: team.')
+  await choice.getByRole('button', { name: 'Use the packs in this folder' }).click()
+  const pack = (name: string) => d.getByRole('listitem', { name, exact: true })
+  await expect(pack('Team pack')).toContainText('From Nextcloud')
+  await expect(pack('Team pack').getByRole('button', { name: /Remove|logo/ })).toHaveCount(0)
+
+  // Replaced there, it is here with the next start. One that cannot be read changes nothing.
+  await putPack('Team pack 2')
+  d = await content(page)
+  await expect(pack('Team pack 2')).toBeVisible()
+  await fetch(dav('anna', `${PACKS}/team.ropecanvas-pack.json`), { method: 'PUT', headers: auth('anna'), body: '{"format": "ropecanvas-pack"' })
+  await d.getByRole('button', { name: 'Look for changes' }).click()
+  await expect(d.getByRole('alert')).toContainText('The version from before stays in use')
+  await expect(pack('Team pack 2')).toBeVisible()
+
+  // Without a connection to the files the copy goes on.
+  await page.route(/remote\.php/, (r) => r.abort())
+  d = await content(page)
+  await expect(pack('Team pack 2')).toBeVisible()
+  await page.unrouteAll()
+
+  // Turned off, it stays off, for this person.
+  await pack('Team pack 2').getByLabel('In use').uncheck()
+  d = await content(page)
+  await expect(pack('Team pack 2').getByLabel('In use')).not.toBeChecked()
+
+  await fetch(dav('anna', PACKS), { method: 'DELETE', headers: auth('anna') })
+  d = await content(page)
+  await expect(d.getByRole('alert')).toContainText('is no longer there for you')
+  await expect(d.getByText('No content packs installed.')).toBeVisible()
+  await d.getByRole('button', { name: 'Stop using this folder' }).click()
+  await expect(d.getByRole('button', { name: 'Use packs from Nextcloud…' })).toBeVisible()
+  expect(errors).toEqual([])
+})
+
+test('a click on a pack in Files installs it', async ({ browser }) => {
+  expect((await fetch(dav('anna', `${FOLDER}/one.ropecanvas-pack.json`), { method: 'PUT', headers: auth('anna'), body: PACK })).status).toBe(201)
+  const { page, errors } = await as(browser, 'anna')
+  await page.goto(`/index.php/apps/files/?dir=/${encodeURIComponent(FOLDER)}`)
+  await page.getByRole('button', { name: 'Install in RopeCanvas: one.ropecanvas-pack.json' }).click()
+  await expect(page.locator('.toast')).toContainText('Installed “Test content”')
+  const d = await content(page)
+  await expect(d.getByRole('listitem', { name: 'Test content', exact: true })).toContainText('Imported')
+  expect(errors).toEqual([])
 })

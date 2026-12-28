@@ -7,6 +7,9 @@
 .nc-dialog::backdrop { background: rgb(29 35 41 / 0.5); }
 .nc-dialog label { display: grid; gap: 4px; margin: 0 0 10px; font-weight: 500; }
 .nc-error { color: var(--red); }
+.nc-packs { margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.nc-packs ul { list-style: none; max-height: 240px; margin: 8px 0; padding: 0; overflow-y: auto; }
+.nc-packs li button { width: 100%; text-align: left; }
 .nc-buttons { display: flex; gap: 8px; }
 @media (max-width: 900px) { .nc-bar { gap: 8px; padding: 4px 8px; } .nc-bar > button { min-height: 40px; } }
 @media print { .nc-bar { display: none; } }

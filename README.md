@@ -13,6 +13,18 @@ docker rm -f ropecanvas-nextcloud && docker volume rm ropecanvas-nextcloud   # r
 
 `start.sh` creates the users admin/admin, anna/rope-canvas-anna and ben/rope-canvas-ben. After another build, reload the page: the container shows `build/ropecanvas` as it is.
 
+## Content packs for a team
+
+Content packs (`*.ropecanvas-pack.json`) are ordinary files. Put them into a folder and share it with the team, to read only. Each user chooses it once under Designs → Content → “Use packs from Nextcloud…”. From then on:
+
+- All packs in the folder are in use, and replace imported ones of the same id. Each can be turned off, but changed only in the folder.
+- To update a pack, replace its file. The app looks for changes whenever it opens. If the new file cannot be read, the version from before stays in use and the Content tab says why.
+- If the folder is gone or no longer shared, its packs are no longer in use. Drawings then show generic symbols.
+- Whoever may write to the folder decides what the team gets. Packs hold data only, and RopeCanvas checks them.
+- An approved document keeps its drawings as they were, but not its packs. Give a device whose drawing or figures change a new id.
+
+A click on a pack in Files installs only that one, as an import does: it does not follow changes.
+
 ## Installing on a server
 
 For Nextcloud 33 to 35 (tested with 35). Unpack `ropecanvas.tar.gz` into `custom_apps` (or `apps`), then enable “RopeCanvas” under Apps, or with `occ app:enable ropecanvas`.
@@ -55,16 +67,16 @@ The screenshots in the store come from `screenshots/` on `main`.
 - `src/dav.ts` makes a folder in Nextcloud an `OpenFolder` (`src/storage/folders.ts` in RopeCanvas), so documents are saved by the same code as in a folder on the computer (`saveInFolder`): it brings in what others changed, asks where both changed the same chapter or drawing, and writes only what differs. Project files that did not change since are not fetched again while the page is open.
 - Every file is written only while it is in the state it was last seen in (`If-Match` with its ETag). If somebody else was faster, everything is read and brought together again.
 - `src/sync.ts` knows what is saved where. A click on a chapter's or drawing's file in a document's folder opens it as part of that document. A version of a single drawing that is kept beside ours gets a file of its own.
+- Once a document is written, the files of chapters, drawings and pictures that it no longer uses are removed. They were brought into the library before, and Nextcloud keeps them under deleted files.
+- `src/packs.tsx` supplies the packs of the chosen folder (`supplyPacks` in RopeCanvas) and shows the choice in the Content tab. It keeps a copy in the browser, in a database for each user, and fetches only files with a new ETag.
 - A whole document in one file, as the app exports it, opens too, and gets a folder of its own when it is saved.
 
 ## Not done
 
-- Showing how far a long save is: the first one of a large handbook with hundreds of pictures takes about a minute, later ones a few seconds.
-- Removing files of chapters, drawings and pictures that a document no longer uses.
 - Opening the app without a network. Once open, drawing goes on without one, and saving waits.
 - Saving to Nextcloud by itself, and noticing changes of others before saving.
 - Following a file that was moved or renamed: open it from its new place.
-- Content packs for everybody; each user imports them in their browser.
+- A folder of content packs that an administrator sets for a group: each user chooses it once, in each browser.
 - A preview picture or an icon of its own in Files, and translations.
 
 ## Licence
