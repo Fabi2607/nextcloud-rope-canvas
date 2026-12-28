@@ -8,7 +8,7 @@ import { fingerprint, knownIn, parseLibrary, toFile } from 'rope-canvas/src/mode
 import { DIRS, itemsOf } from 'rope-canvas/src/model/folder'
 import type { Design } from 'rope-canvas/src/model/types'
 import { loadDesign, loadKnown, loadLibrary, saveDesign, saveDoc, saveKnown } from 'rope-canvas/src/storage/db'
-import { FolderError } from 'rope-canvas/src/storage/folders'
+import { FolderError, type Progress } from 'rope-canvas/src/storage/folders'
 import type { Client } from './dav'
 
 /**
@@ -119,9 +119,9 @@ async function saveDrawing(dav: Client, links: Links, id: string, show: (s: Show
 
 // ---------------------------------------------------------------- opening and saving
 
-async function openFolder(dav: Client, links: Links, path: string, inside?: { of: Kind; id: string }): Promise<Shown | null> {
+async function openFolder(dav: Client, links: Links, path: string, progress: Progress, inside?: { of: Kind; id: string }): Promise<Shown | null> {
   await flush()
-  const { versions, roots, missing, unreadable } = await readAll(dav.folder(path))
+  const { versions, roots, missing, unreadable } = await readAll(dav.folder(path), progress)
   const id = inside?.of === 'doc' && roots.includes(inside.id) ? inside.id : roots[0]
   if (!versions.length) throw new FolderError('There is no RopeCanvas document in this folder.')
   const results = await importVersions(versions, askInDialog)
@@ -135,13 +135,13 @@ async function openFolder(dav: Client, links: Links, path: string, inside?: { of
 const news = (results: ImportResult[]): string | undefined => (results.some((r) => r.counts.updated || r.counts.copied || r.counts.kept) ? reportOf(results) : undefined)
 
 /** Opens a file: a drawing, or a document's folder by one of the files in it. Null if the user cancels. */
-export async function openFile(dav: Client, links: Links, path: string): Promise<Shown | null> {
+export async function openFile(dav: Client, links: Links, path: string, progress: Progress): Promise<Shown | null> {
   const file = await dav.read(path)
   if (!file) throw new FolderError('This file is no longer in Nextcloud. It may have been moved or deleted.')
   const text = new TextDecoder().decode(file.data), lib = parseLibrary(text)
   const items = itemsOf(lib), dir = parent(path), only = items.length === 1 ? { of: items[0].of, id: items[0].item.id } : undefined
-  if (only?.of === 'doc' && /^(handbook|notice)\.ropecanvas/.test(base(path))) return openFolder(dav, links, dir, only)
-  if (only && (DIRS as readonly string[]).includes(base(dir)) && (await dav.folder(parent(dir)).list()).some((f) => /^(handbook|notice)\.ropecanvas/.test(f.path))) return openFolder(dav, links, parent(dir), only)
+  if (only?.of === 'doc' && /^(handbook|notice)\.ropecanvas/.test(base(path))) return openFolder(dav, links, dir, progress, only)
+  if (only && (DIRS as readonly string[]).includes(base(dir)) && (await dav.folder(parent(dir)).list()).some((f) => /^(handbook|notice)\.ropecanvas/.test(f.path))) return openFolder(dav, links, parent(dir), progress, only)
   if (only?.of === 'design') return (await takeDrawing(dav, links, path, text, lib, file.etag)) ? only : null
   if (!lib.docs.length) throw new FolderError('This file holds no drawing or document.')
   // A whole document in one file, as the app exports it.
@@ -151,17 +151,17 @@ export async function openFile(dav: Client, links: Links, path: string): Promise
 }
 
 /** Saves what is on screen where it belongs. Returns what to tell the user, or null if they cancel. */
-export async function save(dav: Client, links: Links, show: (s: Shown) => Promise<void>): Promise<string | null> {
+export async function save(dav: Client, links: Links, show: (s: Shown) => Promise<void>, progress: Progress): Promise<string | null> {
   const root = rootNow(links), link = root && links.get(keyOf(root))
   if (!root || !link) throw new FolderError('This is not in Nextcloud yet.')
-  return root.of === 'design' ? saveDrawing(dav, links, root.id, show) : saveDocument(dav, links, root.id, link.path)
+  return root.of === 'design' ? saveDrawing(dav, links, root.id, show) : saveDocument(dav, links, root.id, link.path, progress)
 }
 
-async function saveDocument(dav: Client, links: Links, id: string, path: string): Promise<string | null> {
+async function saveDocument(dav: Client, links: Links, id: string, path: string, progress: Progress): Promise<string | null> {
   const open = getDocState()!, folder = dav.folder(path)
   await flush()
   try {
-    const done = await saveInFolder(folder, id, askInDialog)
+    const done = await saveInFolder(folder, id, askInDialog, progress)
     if (!done) return null
     const lib = await loadLibrary(), doc = lib.docs.find((d) => d.id === id)!
     links.set(knownKey('doc', id), { path, held: contentOf(bundleOf(lib, doc)) })
@@ -170,7 +170,7 @@ async function saveDocument(dav: Client, links: Links, id: string, path: string)
 }
 
 /** Saves what is on screen in a new place: a file for a drawing, a folder for a document. Null if there is one of that name. */
-export async function saveAs(dav: Client, links: Links, folder: string, name: string): Promise<string | null> {
+export async function saveAs(dav: Client, links: Links, folder: string, name: string, progress: Progress): Promise<string | null> {
   const root = rootNow(links)
   if (!root) throw new FolderError('An example cannot be saved. Edit a copy first.')
   await flush()
@@ -183,7 +183,7 @@ export async function saveAs(dav: Client, links: Links, folder: string, name: st
   if (links.get(knownKey('doc', root.id))?.path !== `${dir}/${name}` && !(await dav.makeFolder(`${dir}/${name}`)) && (await dav.folder(`${dir}/${name}`).list()).length) return null
   // Known before it is saved: a long save that is interrupted goes on there the next time.
   links.set(knownKey('doc', root.id), { path: `${dir}/${name}`, held: '' })
-  return saveDocument(dav, links, root.id, `${dir}/${name}`)
+  return saveDocument(dav, links, root.id, `${dir}/${name}`, progress)
 }
 
 /** A title as a file name: without the characters that some computers do not allow. */

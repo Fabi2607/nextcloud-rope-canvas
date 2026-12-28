@@ -19,7 +19,11 @@ const REASONS: Record<number, string> = {
   423: 'Somebody has locked this file in Nextcloud.',
   507: 'There is no space left in Nextcloud.',
 }
-const refused = (status: number) => new FolderError(REASONS[status] ?? `Nextcloud answered with error ${status}.`)
+/** Nextcloud's own refusal, unlike a connection that failed. */
+export class Refused extends FolderError {
+  constructor(readonly status: number) { super(REASONS[status] ?? `Nextcloud answered with error ${status}.`) }
+}
+const refused = (status: number) => new Refused(status)
 
 /** Apache marks what it sent compressed in the ETag; the file has it without the mark. */
 const plain = (etag: string | null): string => etag?.replace(/^W\//, '').replace(/-gzip"$/, '"') ?? ''
@@ -138,6 +142,6 @@ export function client(place: Place) {
       },
     }
   }
-  return { read, write, makeFolder, folder }
+  return { read, write, makeFolder, list, folder }
 }
 export type Client = ReturnType<typeof client>

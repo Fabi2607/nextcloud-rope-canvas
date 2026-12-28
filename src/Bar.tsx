@@ -1,17 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
 import type { HostProps } from 'rope-canvas/src/App'
+import { progressText } from 'rope-canvas/src/document/folders'
 import { useDocStore } from 'rope-canvas/src/document/store'
 import { say, useStore } from 'rope-canvas/src/editor/store'
 import { FileError } from 'rope-canvas/src/model/file-format'
 import { newDesign } from 'rope-canvas/src/model/ops'
+import { PackError } from 'rope-canvas/src/model/packs'
+import { importPack } from 'rope-canvas/src/packs/content'
 import { loadDesign, loadDoc } from 'rope-canvas/src/storage/db'
-import { FolderError } from 'rope-canvas/src/storage/folders'
-import { client, type Place } from './dav'
+import { FolderError, type Progress } from 'rope-canvas/src/storage/folders'
+import type { Client, Place } from './dav'
 import { ENDING, contentOf, fileName, keyOf, linksOf, openFile, rootNow, save, saveAs, type Root, type Shown } from './sync'
 
 /** The strip above the app: the way back to Files, what is open there, and saving to it. */
-export function nextcloudBar(place: Place) {
-  const dav = client(place), links = linksOf(place.user)
+export function nextcloudBar(place: Place, dav: Client) {
+  const links = linksOf(place.user)
   // What Files asks for, once: afterwards a reload opens what was open last, as everywhere.
   const asked = new URLSearchParams(location.search)
   let begun = false
@@ -30,25 +33,31 @@ export function nextcloudBar(place: Place) {
       else { const d = await loadDoc(id); if (d) await onOpenDoc(d) }
       if (drawing) await onEditDrawing(drawing)
     }
+    const progress: Progress = (...p) => setBusy(progressText(...p))
     const run = async (what: string, job: () => Promise<void>) => {
       setBusy(what)
       try { await job() } catch (e) {
-        const known = e instanceof FolderError || e instanceof FileError
+        const known = e instanceof FolderError || e instanceof FileError || e instanceof PackError
         if (!known) console.error(e)
         say(known ? e.message : 'That did not work. Your work is saved on this device.')
       } finally { setBusy(''); again((n) => n + 1) }
     }
     const onSave = () => {
-      if (link) void run('Saving…', async () => say(await save(dav, links, show) ?? 'Not saved in Nextcloud.'))
+      if (link) void run('Saving…', async () => say(await save(dav, links, show, progress) ?? 'Not saved in Nextcloud.'))
       else setNaming(true)
     }
 
     useEffect(() => {
       if (begun) return
       begun = true
-      const path = asked.get('file')
+      const path = asked.get('file'), pack = asked.get('pack')
       if (location.search) history.replaceState(null, '', location.pathname + location.hash)
-      if (path) void run('Opening…', async () => { const r = await openFile(dav, links, path); if (r) { await show(r); if (r.report) say(r.report) } })
+      if (path) void run('Opening…', async () => { const r = await openFile(dav, links, path, progress); if (r) { await show(r); if (r.report) say(r.report) } })
+      else if (pack) void run('Installing…', async () => {
+        const file = await dav.read(pack)
+        if (!file) throw new FolderError('This file is no longer in Nextcloud. It may have been moved or deleted.')
+        say(`Installed “${(await importPack(new TextDecoder().decode(file.data))).name}”. It is under Designs → Content.`)
+      })
       else if (asked.has('folder')) void run('', () => onOpen(newDesign()))
     }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -68,9 +77,9 @@ export function nextcloudBar(place: Place) {
         <span className="nc-file" title={link?.path}>{link ? (isDoc ? link.path.slice(at + 1) : link.path.slice(at + 1, -ENDING.length)) : viewing || doc?.viewing ? 'Example' : 'Not in Nextcloud yet'}</span>
         <span className="nc-state" role="status">{busy || (link ? (changed || !link.held ? 'Changed since saved in Nextcloud' : 'Saved in Nextcloud') : '')}</span>
         <button onClick={onSave} disabled={!!busy || !root}>{link ? 'Save to Nextcloud' : 'Save to Nextcloud…'}</button>
-        {naming && root && <SaveAs root={root} folder={folder} onClose={() => setNaming(false)} onSave={async (f, name) => {
+        {naming && root && <SaveAs root={root} folder={folder} status={busy} onClose={() => setNaming(false)} onSave={async (f, name) => {
           setBusy('Saving…')
-          const done = await saveAs(dav, links, f, name).finally(() => setBusy(''))
+          const done = await saveAs(dav, links, f, name, progress).finally(() => setBusy(''))
           if (done) { setFolder(f); setNaming(false); again((n) => n + 1); say(done) }
           return !!done
         }} />}
@@ -79,7 +88,7 @@ export function nextcloudBar(place: Place) {
   }
 }
 
-function SaveAs({ root, folder, onClose, onSave }: { root: Root; folder: string; onClose: () => void; onSave: (folder: string, name: string) => Promise<boolean> }) {
+function SaveAs({ root, folder, status, onClose, onSave }: { root: Root; folder: string; /** How far the save is. */ status: string; onClose: () => void; onSave: (folder: string, name: string) => Promise<boolean> }) {
   const ref = useRef<HTMLDialogElement>(null)
   const [dir, setDir] = useState(folder), [name, setName] = useState(fileName(root.title)), [error, setError] = useState(''), [busy, setBusy] = useState(false)
   useEffect(() => { if (!ref.current!.open) ref.current!.showModal() }, [])
@@ -95,6 +104,7 @@ function SaveAs({ root, folder, onClose, onSave }: { root: Root; folder: string;
         <label>Name<input value={name} onChange={(e) => setName(e.target.value)} required autoFocus /></label>
         <label>Folder<input value={dir} onChange={(e) => setDir(e.target.value)} /></label>
         <p className="hint">{root.of === 'doc' ? 'The document gets a folder of this name there, with a file for each chapter, drawing and picture.' : 'A folder that is not there yet is created.'}</p>
+        {status && <p className="hint nc-progress" aria-live="polite">{status}</p>}
         {error && <p className="nc-error" role="alert">{error}</p>}
         <div className="nc-buttons"><button className="primary" disabled={busy}>Save</button><button type="button" onClick={() => ref.current!.close()}>Cancel</button></div>
       </form>
