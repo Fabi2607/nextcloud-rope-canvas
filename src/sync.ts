@@ -7,7 +7,7 @@ import { exported, knownKey, type ImportResult, type Kind } from 'rope-canvas/sr
 import { fingerprint, knownIn, parseLibrary, toFile } from 'rope-canvas/src/model/file-format'
 import { DIRS, itemsOf } from 'rope-canvas/src/model/folder'
 import type { Design } from 'rope-canvas/src/model/types'
-import { loadDesign, loadKnown, loadLibrary, saveDesign, saveDoc, saveKnown } from 'rope-canvas/src/storage/db'
+import { loadDesign, listDesigns, listDocs, listReleases, loadKnown, loadLibrary, saveDesign, saveDoc, saveKnown } from 'rope-canvas/src/storage/db'
 import { FolderError, type Progress } from 'rope-canvas/src/storage/folders'
 import type { Client } from './dav'
 
@@ -18,14 +18,20 @@ import type { Client } from './dav'
  * brought together with ours as in any import (src/model/exchange.ts) before anything is written.
  */
 
-/** Where a drawing or document is in Nextcloud, the state (ETag) a drawing's file was last in, and what was there. */
-export interface Link { path: string; etag?: string; held: string }
+/**
+ * Where a drawing or document is in Nextcloud: its path, and Nextcloud's id for the file or folder, which finds it
+ * again when it was moved. Then the state it was last in (the ETag of a drawing's file, or `state` of a document's
+ * folder), and what was there.
+ */
+export interface Link { path: string; id?: string; etag?: string; state?: string; held: string }
 /** What a save writes: the drawing on screen, or the document on screen or the one it is a chapter of. */
 export interface Root { of: Kind; id: string; title: string; lib: Library }
 /** What to show after opening: a drawing or document, and a drawing in it. */
 export interface Shown { of: Kind; id: string; drawing?: string; report?: string }
 
 export const ENDING = '.ropecanvas.json'
+/** Without the ending, which every project file has unless somebody renamed it. */
+export const plainName = (path: string) => (path.endsWith(ENDING) ? path.slice(0, -ENDING.length) : path)
 export const keyOf = (r: Pick<Root, 'of' | 'id'>) => knownKey(r.of, r.id)
 const titleOf = (d: Doc) => Object.values(d.title).find(Boolean) ?? ''
 const parent = (path: string) => path.slice(0, path.lastIndexOf('/')) || '/'
@@ -37,7 +43,8 @@ export function linksOf(user: string) {
   const all = (): Record<string, Link> => { try { return JSON.parse(localStorage.getItem(key) ?? '{}') as Record<string, Link> } catch { return {} } }
   return {
     get: (id: string): Link | undefined => all()[id],
-    set: (id: string, link: Link) => localStorage.setItem(key, JSON.stringify({ ...all(), [id]: link })),
+    /** In the same place, it keeps the id it had. */
+    set: (id: string, link: Link) => { const now = all(), old = now[id]; localStorage.setItem(key, JSON.stringify({ ...now, [id]: { ...(old?.path === link.path && old.id ? { id: old.id } : {}), ...link } })) },
     docs: () => new Set(Object.keys(all()).filter((k) => k.startsWith('doc:')).map((k) => k.slice(4))),
   }
 }
@@ -59,6 +66,75 @@ const prints = new WeakMap<Design | Doc, string>()
 const printOf = (x: ReturnType<typeof itemsOf>[number]): string => { const old = prints.get(x.item); if (old) return old; const p = fingerprint(x); prints.set(x.item, p); return p }
 /** What is in a file or folder, as text that is equal for equal content. */
 export const contentOf = (lib: Library): string => [...itemsOf(lib).map(printOf), ...lib.releases.map((r) => `${r.of} ${r.id} ${r.number}`)].sort().join(',')
+
+/** For the lists: where everything is that is in Nextcloud, and whether it was changed here since. */
+export async function placesIn(links: Links): Promise<Map<string, string>> {
+  const [designs, docs, releases] = await Promise.all([listDesigns(), listDocs(), listReleases()])
+  const lib: Library = { designs, docs, releases, pictures: [] }, out = new Map<string, string>()
+  const note = (key: string, path: string, changed: boolean) => { if (!out.has(key)) out.set(key, `Nextcloud${changed ? ', changed here since' : ''}: ${path}`) }
+  for (const d of designs) {
+    const key = knownKey('design', d.id), link = links.get(key)
+    if (link) note(key, plainName(link.path), contentOf({ ...lib, designs: [d], docs: [], releases: [] }) !== link.held)
+  }
+  const linked = docs.flatMap((d) => { const link = links.get(knownKey('doc', d.id)); return link ? [{ d, link, all: bundleOf(lib, d) }] : [] })
+  for (const { d, link, all } of linked) note(knownKey('doc', d.id), link.path, contentOf(all) !== link.held)
+  // Its chapters and drawings are saved in its folder.
+  for (const { link, all } of linked) {
+    const held = new Set(link.held.split(','))
+    for (const x of itemsOf(all)) note(knownKey(x.of, x.item.id), link.path, !held.has(printOf(x)))
+  }
+  return out
+}
+
+/** It is no longer in Nextcloud, or no longer shared with this user. */
+export class Gone extends FolderError {
+  constructor() { super('This is no longer in Nextcloud: it was deleted, or is no longer shared with you. You can save it in a new place.') }
+}
+/** Finds what is linked, also where it was moved or renamed meanwhile, and notes where it is. Null if it is gone. */
+async function locate(dav: Client, links: Links, key: string): Promise<{ link: Link; etag: string } | null> {
+  const link = links.get(key)!, here = await dav.stat(link.path)
+  // Something else in its old place counts only when it is nowhere else: it may have been deleted and uploaded again.
+  const at = here && (!link.id || here.id === link.id) ? here : (link.id && (await dav.find(link.id))) || here
+  if (!at) return null
+  const now = { ...link, path: at.path, id: at.id }
+  if (now.path !== link.path || now.id !== link.id) links.set(key, now)
+  return { link: now, etag: at.etag }
+}
+
+/** Whether what is in Nextcloud is still what this browser last saw there. */
+export type Standing = 'same' | 'newer' | 'gone'
+export async function standing(dav: Client, links: Links, key: string): Promise<Standing> {
+  const at = await locate(dav, links, key)
+  if (!at) return 'gone'
+  // A first save that was interrupted goes on with the next one.
+  if (!at.link.held) return 'same'
+  if (key.startsWith('design:')) return at.etag === at.link.etag ? 'same' : 'newer'
+  const folder = dav.folder(at.link.path)
+  await folder.list()
+  return folder.state() === at.link.state ? 'same' : 'newer'
+}
+
+/** Brings in what others changed in what is open. Returns what to tell the user, or null if they cancel. */
+export async function bringIn(dav: Client, links: Links, root: Root, show: (s: Shown) => Promise<void>, progress: Progress): Promise<string | null> {
+  const at = await locate(dav, links, keyOf(root))
+  if (!at) throw new Gone()
+  const { path } = at.link, done = 'Up to date with Nextcloud.'
+  if (root.of === 'design') {
+    const file = await dav.read(path)
+    if (!file) throw new Gone()
+    const text = new TextDecoder().decode(file.data), lib = parseLibrary(text)
+    if (lib.designs[0]?.id !== root.id) throw new FolderError('The file now holds something else.')
+    if (!(await takeDrawing(dav, links, path, text, lib, file.etag))) return null
+    await show({ of: 'design', id: root.id })
+    return done
+  }
+  const open = getDocState()!
+  try {
+    const r = await openFolder(dav, links, path, progress)
+    if (r && r.id !== root.id) throw new FolderError('This folder now holds another document.')
+    return r && (r.report ?? done)
+  } finally { await showAgain(open.history.now.id, open.lang) }
+}
 
 /** Stores what the editors hold, so that a comparison sees the last changes too. */
 async function flush(): Promise<void> {
@@ -101,11 +177,13 @@ async function saveDrawing(dav: Client, links: Links, id: string, show: (s: Show
   let merged = false
   // Again only if somebody saves in the moment between reading and writing.
   for (let turn = 0; turn < 5; turn++) {
+    const at = await locate(dav, links, knownKey('design', id))
+    if (!at) throw new Gone()
     await flush()
-    const d = (await loadDesign(id))!, link = links.get(knownKey('design', id))!
+    const d = (await loadDesign(id))!, { link } = at
     if (await writeDrawing(dav, links, d, link.path, link.etag ?? null)) return merged ? 'Saved in Nextcloud, with what others changed.' : 'Saved in Nextcloud.'
     const file = await dav.read(link.path)
-    if (!file) throw new FolderError('The file is no longer where it was in Nextcloud. Open it from where it is now.')
+    if (!file) throw new Gone()
     const text = new TextDecoder().decode(file.data), lib = parseLibrary(text)
     if (lib.designs[0]?.id !== id) throw new FolderError('The file now holds something else.')
     if (!(await takeDrawing(dav, links, link.path, text, lib, file.etag))) return null
@@ -121,12 +199,14 @@ async function saveDrawing(dav: Client, links: Links, id: string, show: (s: Show
 
 async function openFolder(dav: Client, links: Links, path: string, progress: Progress, inside?: { of: Kind; id: string }): Promise<Shown | null> {
   await flush()
-  const { versions, roots, missing, unreadable } = await readAll(dav.folder(path), progress)
+  const folder = dav.folder(path), { versions, roots, missing, unreadable } = await readAll(folder, progress), state = folder.state()
+  // Reading takes a while in a long document, and the user may have gone on drawing.
+  await flush()
   const id = inside?.of === 'doc' && roots.includes(inside.id) ? inside.id : roots[0]
   if (!versions.length) throw new FolderError('There is no RopeCanvas document in this folder.')
   const results = await importVersions(versions, askInDialog)
   if (!results) return null
-  links.set(knownKey('doc', id), { path, held: contentOf(versions[0].lib) })
+  links.set(knownKey('doc', id), { path, state, held: contentOf(versions[0].lib) })
   const gone = missing + unreadable.length
   const report = gone ? `${gone} ${gone === 1 ? 'part of this document is' : 'parts of this document are'} missing or cannot be read.` : news(results)
   return { of: 'doc', id: inside?.of === 'doc' ? inside.id : id, ...(inside?.of === 'design' ? { drawing: inside.id } : {}), report }
@@ -158,13 +238,16 @@ export async function save(dav: Client, links: Links, show: (s: Shown) => Promis
 }
 
 async function saveDocument(dav: Client, links: Links, id: string, path: string, progress: Progress): Promise<string | null> {
+  const at = await locate(dav, links, knownKey('doc', id))
+  if (!at) throw new Gone()
+  path = at.link.path
   const open = getDocState()!, folder = dav.folder(path)
   await flush()
   try {
     const done = await saveInFolder(folder, id, askInDialog, progress)
     if (!done) return null
     const lib = await loadLibrary(), doc = lib.docs.find((d) => d.id === id)!
-    links.set(knownKey('doc', id), { path, held: contentOf(bundleOf(lib, doc)) })
+    links.set(knownKey('doc', id), { path, state: folder.state(), held: contentOf(bundleOf(lib, doc)) })
     return savedReport(folder.name, done)
   } finally { await showAgain(open.history.now.id, open.lang) }
 }
@@ -180,7 +263,7 @@ export async function saveAs(dav: Client, links: Links, folder: string, name: st
     return (await writeDrawing(dav, links, root.lib.designs[0], `${dir}/${name}${ENDING}`, null)) ? 'Saved in Nextcloud.' : null
   }
   // One may be left from a save of this document that did not get through.
-  if (links.get(knownKey('doc', root.id))?.path !== `${dir}/${name}` && !(await dav.makeFolder(`${dir}/${name}`)) && (await dav.folder(`${dir}/${name}`).list()).length) return null
+  if (!(await dav.makeFolder(`${dir}/${name}`)) && links.get(knownKey('doc', root.id))?.path !== `${dir}/${name}` && (await dav.folder(`${dir}/${name}`).list()).length) return null
   // Known before it is saved: a long save that is interrupted goes on there the next time.
   links.set(knownKey('doc', root.id), { path: `${dir}/${name}`, held: '' })
   return saveDocument(dav, links, root.id, `${dir}/${name}`, progress)

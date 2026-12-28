@@ -66,7 +66,8 @@ The screenshots in the store come from `screenshots/` on `main`.
 - The copy in the browser stays the one that is worked on, in a database for each user.
 - `src/dav.ts` makes a folder in Nextcloud an `OpenFolder` (`src/storage/folders.ts` in RopeCanvas), so documents are saved by the same code as in a folder on the computer (`saveInFolder`): it brings in what others changed, asks where both changed the same chapter or drawing, and writes only what differs. Project files that did not change since are not fetched again while the page is open.
 - Every file is written only while it is in the state it was last seen in (`If-Match` with its ETag). If somebody else was faster, everything is read and brought together again.
-- `src/sync.ts` knows what is saved where. A click on a chapter's or drawing's file in a document's folder opens it as part of that document. A version of a single drawing that is kept beside ours gets a file of its own.
+- `src/sync.ts` knows what is saved where: the path, Nextcloud's file ID, which finds a file or folder again when it was moved or renamed, and the state it was last seen in. These links are kept in the browser, for each user. The lists in the Designs dialog show them (`setPlaces` in RopeCanvas).
+- When something with a link is opened, the app compares that state with Nextcloud. What only others changed is brought in at once; if it was changed here as well, the bar says so and offers to bring it in. A click on a chapter's or drawing's file in a document's folder opens it as part of that document. A version of a single drawing that is kept beside ours gets a file of its own.
 - Once a document is written, the files of chapters, drawings and pictures that it no longer uses are removed. They were brought into the library before, and Nextcloud keeps them under deleted files.
 - `src/packs.tsx` supplies the packs of the chosen folder (`supplyPacks` in RopeCanvas) and shows the choice in the Content tab. It keeps a copy in the browser, in a database for each user, and fetches only files with a new ETag.
 - A whole document in one file, as the app exports it, opens too, and gets a folder of its own when it is saved.
@@ -74,8 +75,8 @@ The screenshots in the store come from `screenshots/` on `main`.
 ## Not done
 
 - Opening the app without a network. Once open, drawing goes on without one, and saving waits.
-- Saving to Nextcloud by itself, and noticing changes of others before saving.
-- Following a file that was moved or renamed: open it from its new place.
+- Saving to Nextcloud by itself, and noticing changes of others while something is open: it looks when something is opened, and when it is saved.
+- Saving a handbook's drawing that was opened from “My designs” with its handbook: open it from the handbook.
 - A folder of content packs that an administrator sets for a group: each user chooses it once, in each browser.
 - A preview picture or an icon of its own in Files, and translations.
 
