@@ -34,10 +34,11 @@ jobs:
           path: build/ropecanvas.tar.gz
           if-no-files-found: error
 
-      # A release starts on Forgejo's page, with a new tag v…; "npm run release" then signs this package (README.md).
-      - name: Attach the unsigned package to the release
-        if: startsWith(forge.ref, 'refs/tags/v')
+      # A new version on main gets its tag and release here; "npm run release" then signs the package (README.md)
+      - name: Release a new version
+        if: forge.event_name == 'push'
         run: node scripts/attach.mjs
         env:
-          TAG: ${{ forge.ref_name }}
+          REF: ${{ forge.ref }}
+          COMMIT: ${{ forge.sha }}
           FORGEJO_TOKEN: ${{ forge.token }}
