@@ -34,11 +34,10 @@ jobs:
           path: build/ropecanvas.tar.gz
           if-no-files-found: error
 
-      # A new version on main gets its tag and release here; "npm run release" then signs the package (README.md)
-      - name: Release a new version
-        if: forge.event_name == 'push'
+      # A tag v… gets its release here; "npm run release" then signs the package (README.md)
+      - name: Release the tag
+        if: startsWith(forge.ref, 'refs/tags/v')
         run: node scripts/attach.mjs
         env:
-          REF: ${{ forge.ref }}
-          COMMIT: ${{ forge.sha }}
+          TAG: ${{ forge.ref_name }}
           FORGEJO_TOKEN: ${{ forge.token }}

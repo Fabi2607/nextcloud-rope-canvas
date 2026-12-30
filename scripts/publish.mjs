@@ -15,10 +15,9 @@ export function notesOf(changelog, version) {
 /** The releases of one repository on Forgejo. */
 export function forgejo(repository, token) {
   const { origin, pathname } = new URL(repository.replace(/\.git$/, '')), page = `${origin}${pathname}`
-  const call = async (path, init = {}, none) => {
+  const call = async (path, init = {}) => {
     // A token never follows a redirect to another place.
     const r = await fetch(`${origin}/api/v1/repos${pathname}${path}`, { redirect: 'error', ...init, headers: { Accept: 'application/json', Authorization: `token ${token}`, ...init.headers } })
-    if (r.status === 404 && none !== undefined) return none
     if (!r.ok) throw new PublishError(`Forgejo refused ${init.method ?? 'GET'} ${path || '/'} (${await reason(r)})`)
     return r.json()
   }
@@ -29,10 +28,7 @@ export function forgejo(repository, token) {
     async mayWrite() { return !!(await call('')).permissions?.push },
     /** The release for a tag, also one that is only a draft; without a tag the newest. */
     async find(tag) { return (await call('/releases?limit=50')).find((r) => !tag || r.tag_name === tag) ?? null },
-    /** The commit a tag is on, or null if there is no such tag. */
-    async commitOf(tag) { return (await call(`/tags/${encodeURIComponent(tag)}`, {}, null))?.commit.sha ?? null },
-    /** Makes the tag as well, on this commit, where there is none. */
-    async create(tag, title, notes, commit) { return call('/releases', json('POST', { tag_name: tag, name: title, body: notes, target_commitish: commit })) },
+    async create(tag, title, notes) { return call('/releases', json('POST', { tag_name: tag, name: title, body: notes })) },
     /** Attaches a file. One of that name that is there already stays: somebody may have it. */
     async attach(release, name, data) {
       if (release.assets?.some((a) => a.name === name)) throw new PublishError(`${name} is attached to ${release.tag_name} already.`)

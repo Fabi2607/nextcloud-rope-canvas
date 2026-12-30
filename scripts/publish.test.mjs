@@ -23,7 +23,6 @@ const server = createServer(async (q, a) => {
   }
   assert.equal(q.headers.authorization, 'token forge-secret')
   if (path === '/api/v1/repos/team/app') return say(200, { permissions: { push: true } })
-  if (path === '/api/v1/repos/team/app/tags/v1.2.0') return release ? say(200, { commit: { sha: release.target_commitish } }) : say(404, {})
   if (path === '/api/v1/repos/team/app/releases?limit=50') return say(200, release ? [release] : [])
   if (path === '/api/v1/repos/team/app/releases') { release = { id: 7, assets: [], ...JSON.parse(body) }; return say(201, release) }
   if (path === '/api/v1/repos/team/app/releases/7/assets?name=app.tar.gz') {
@@ -48,11 +47,9 @@ test('takes the notes of one version from the changelog', () => {
 test('makes a release and attaches a package to it, once', async () => {
   assert.equal(await repo.mayWrite(), true)
   assert.equal(await repo.find('v1.2.0'), null)
-  assert.equal(await repo.commitOf('v1.2.0'), null)
   await assert.rejects(fetched(repo.download('v1.2.0', 'app.tar.gz')), /cannot be downloaded \(404\)/)
-  await repo.attach(await repo.create('v1.2.0', 'App 1.2.0', '- New', 'abc'), 'app.tar.gz', pack)
+  await repo.attach(await repo.create('v1.2.0', 'App 1.2.0', '- New'), 'app.tar.gz', pack)
   assert.equal(release.body, '- New')
-  assert.equal(await repo.commitOf('v1.2.0'), 'abc')
   assert.deepEqual(await fetched(repo.download('v1.2.0', 'app.tar.gz')), pack)
   await assert.rejects(repo.attach(await repo.find('v1.2.0'), 'app.tar.gz', pack), /attached to v1\.2\.0 already/)
 })

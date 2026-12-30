@@ -54,7 +54,7 @@ In the [Nextcloud app store](https://nextcloudappstore.readthedocs.io/en/latest/
 For each release:
 
 1. Raise the version in `appinfo/info.xml` and `package.json` (`npm install` brings it into the lock file) and describe it in `CHANGELOG.md`. Run `./start.sh` and `npm test`.
-2. Merge it into `main`. Forgejo sees the new version, builds the package, and makes the tag and the release, with the text from `CHANGELOG.md` and the package as `ropecanvas-unsigned.tar.gz`. While the version stays the same, merging releases nothing.
+2. Merge it into `main`, then tag it there: `git tag v0.1.1 && git push origin v0.1.1`. Forgejo builds the package and makes the release, with the text from `CHANGELOG.md` and the package as `ropecanvas-unsigned.tar.gz`. If the tag is not the version in `appinfo/info.xml`, it stops. Without a tag, nothing is released.
 3. `npm run release` signs it, in the test Nextcloud of `./start.sh`. It downloads the package, checks that a build of the tag on this computer gives the same files, and asks. Then it attaches the signed `ropecanvas.tar.gz` to the release and enters it in the store. If it breaks off, run it again.
 
 It needs two tokens beside the key, in `~/.nextcloud/certificates`, each in a file that only you can read (`chmod 600`):
