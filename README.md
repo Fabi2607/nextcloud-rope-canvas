@@ -53,9 +53,16 @@ In the [Nextcloud app store](https://nextcloudappstore.readthedocs.io/en/latest/
 
 For each release:
 
-1. Raise the version in `appinfo/info.xml` and `package.json` (`npm install` brings it into the lock file), describe it in `CHANGELOG.md`, and commit.
-2. `./start.sh`, then `npm test`.
-3. `npm run release` builds, signs and packs `build/release/ropecanvas.tar.gz`. It uploads nothing, and says what to enter where.
+1. Raise the version in `appinfo/info.xml` and `package.json` (`npm install` brings it into the lock file), describe it in `CHANGELOG.md`, merge it into `main` and push it.
+2. `./start.sh`
+3. `npm run release -- --publish` builds, signs and packs the app, runs the browser tests against that build, and asks. Then it pushes the tag, makes the release on Forgejo with the package attached, and enters it in the store. If it breaks off, run it again: it goes on where it stopped.
+
+It needs two tokens beside the key, in `~/.nextcloud/certificates`, each in a file that only you can read (`chmod 600`):
+
+- `forgejo.token`: from Settings → Applications on Forgejo, with write access to repositories
+- `store.token`: from https://apps.nextcloud.com/account/token
+
+Without `--publish` it uploads nothing: it leaves the signed package in `build/release/ropecanvas.tar.gz` and says what to enter where. The key stays on your computer in both cases. It is not in Forgejo on purpose: whoever has it can send code to every server with the app. `npm run test:scripts` tests the publishing against stand-ins for Forgejo and the store.
 
 The screenshots in the store come from `screenshots/` on `main`.
 
