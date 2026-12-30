@@ -34,7 +34,7 @@ jobs:
           path: build/ropecanvas.tar.gz
           if-no-files-found: error
 
-      # A tag v… gets its release here; "npm run release" then signs the package (README.md)
+      # A tag v… gets its release here; "npm run release" then signs the package (RELEASING.md)
       - name: Release the tag
         if: startsWith(forge.ref, 'refs/tags/v')
         run: node scripts/attach.mjs

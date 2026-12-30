@@ -43,28 +43,9 @@ RopeCanvas is built from its source at the commit in `package-lock.json`, and th
 
 Please report bugs [on GitHub](https://github.com/Fabi2607/nextcloud-rope-canvas/issues). The repository there is a copy of [the one on Forgejo](https://git.tsaro.io/RopeCanvas/nextcloud-rope-canvas), which overwrites it: changes are merged on Forgejo.
 
-## Publishing
+## Releasing
 
-In the [Nextcloud app store](https://nextcloudappstore.readthedocs.io/en/latest/developer.html). Once, and by a person, not a program:
-
-1. An account at https://apps.nextcloud.com with a verified address. The name and address of the account become public with the next step.
-2. “Submit app for review”: the app ID `ropecanvas`, this repository, and “Generate key and CSR”. Put the key into `~/.nextcloud/certificates/ropecanvas.key`, keep a copy in a safe place, and never commit it: with a new key, all earlier releases are deleted from the store.
-3. When the certificate is approved, put it into `~/.nextcloud/certificates/ropecanvas.crt`, and register the app in the store.
-
-For each release:
-
-1. Raise the version in `appinfo/info.xml` and `package.json` (`npm install` brings it into the lock file) and describe it in `CHANGELOG.md`. Run `./start.sh` and `npm test`.
-2. Merge it into `main`, then tag it there: `git tag v0.1.1 && git push origin v0.1.1`. Forgejo builds the package and makes the release, with the text from `CHANGELOG.md` and the package as `ropecanvas-unsigned.tar.gz`. If the tag is not the version in `appinfo/info.xml`, it stops. Without a tag, nothing is released.
-3. `npm run release` signs it, in the test Nextcloud of `./start.sh`. It downloads the package, checks that a build of the tag on this computer gives the same files, and asks. Then it attaches the signed `ropecanvas.tar.gz` to the release and enters it in the store. If it breaks off, run it again.
-
-It needs two tokens beside the key, in `~/.nextcloud/certificates`, each in a file that only you can read (`chmod 600`):
-
-- `forgejo.token`: from Settings → Applications on Forgejo, with write access to repositories
-- `store.token`: from https://apps.nextcloud.com/account/token
-
-The key is not on Forgejo on purpose: whoever has it can send code to every server with the app. `npm run test:scripts` tests the scripts against stand-ins for Forgejo and the store.
-
-The screenshots in the store come from `screenshots/` on `main`.
+Push a tag `v…`: Forgejo builds the package and makes the release. `npm run release` then signs it on your computer and enters it in the Nextcloud app store. [RELEASING.md](RELEASING.md) describes every step.
 
 ## How it works
 

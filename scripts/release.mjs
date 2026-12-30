@@ -73,7 +73,7 @@ function check(app, built) {
 
 async function main() {
   if (!process.stdin.isTTY) stop('This asks before it publishes, so it needs a terminal.')
-  const key = secret(`${id}.key`, '“Publishing” in README.md says how to get it.'), cert = secret(`${id}.crt`, '“Publishing” in README.md says how to get it.')
+  const key = secret(`${id}.key`, 'RELEASING.md says how to get it.'), cert = secret(`${id}.crt`, 'RELEASING.md says how to get it.')
   const x509 = new X509Certificate(cert), own = createPrivateKey(key)
   if (!x509.checkPrivateKey(own)) stop('The certificate does not belong to the key.')
   if (!x509.subject.split('\n').includes(`CN=${id}`)) stop(`The certificate is not for ${id}.`)
