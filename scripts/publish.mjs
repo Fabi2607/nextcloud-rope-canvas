@@ -1,11 +1,7 @@
-// Publishes a signed package: a release on Forgejo with the package attached, then its entry in the Nextcloud app store.
-// Used by release.mjs with --publish.
-import { createHash } from 'node:crypto'
+// The releases on Forgejo and the Nextcloud app store, for attach.mjs (on Forgejo) and release.mjs (on your computer).
 
-export const STORE = 'https://apps.nextcloud.com'
 export class PublishError extends Error {}
 
-const sum = (data) => createHash('sha256').update(data).digest('hex')
 /** What a server says went wrong, as short text. */
 const reason = async (r) => { const t = (await r.text()).trim(); return `${r.status}${t ? `: ${t.slice(0, 500)}` : ''}` }
 
@@ -30,28 +26,28 @@ export function forgejo(repository, token) {
     page,
     download: (tag, name) => `${page}/releases/download/${tag}/${name}`,
     async mayWrite() { return !!(await call('')).permissions?.push },
-    /** The release for a tag, also one that is only a draft. */
-    async find(tag) { return (await call('/releases?limit=50')).find((r) => r.tag_name === tag) ?? null },
-    /** Nobody sees the release before the package is attached. */
-    async publish(tag, title, notes, name, data) {
-      const { id } = await call('/releases', json('POST', { tag_name: tag, name: title, body: notes, draft: true }))
+    /** The release for a tag, also one that is only a draft; without a tag the newest. */
+    async find(tag) { return (await call('/releases?limit=50')).find((r) => !tag || r.tag_name === tag) ?? null },
+    async create(tag, title, notes) { return call('/releases', json('POST', { tag_name: tag, name: title, body: notes })) },
+    /** Attaches a file. One of that name that is there already stays: somebody may have it. */
+    async attach(release, name, data) {
+      if (release.assets?.some((a) => a.name === name)) throw new PublishError(`${name} is attached to ${release.tag_name} already.`)
       const form = new FormData()
       form.set('attachment', new Blob([data], { type: 'application/gzip' }), name)
-      await call(`/releases/${id}/assets?name=${encodeURIComponent(name)}`, { method: 'POST', body: form })
-      await call(`/releases/${id}`, json('PATCH', { draft: false }))
+      await call(`/releases/${release.id}/assets?name=${encodeURIComponent(name)}`, { method: 'POST', body: form })
     },
   }
 }
 
-/** Fetches the package as the store will, without signing in, and stops if it is not the one that was signed. */
-export async function sameAsSigned(url, data) {
+/** A file of a release as everybody gets it, without signing in. */
+export async function fetched(url) {
   const r = await fetch(url)
   if (!r.ok) throw new PublishError(`${url} cannot be downloaded (${r.status}).`)
-  if (sum(new Uint8Array(await r.arrayBuffer())) !== sum(data)) throw new PublishError(`${url} is not the package that was signed here. Nothing was entered in the store.`)
+  return Buffer.from(await r.arrayBuffer())
 }
 
 /** Enters the release in the store. It loads the package from `download` and checks the signature itself. */
-export async function enter(download, signature, token, store = STORE) {
+export async function enter(download, signature, token, store = 'https://apps.nextcloud.com') {
   const r = await fetch(`${store}/api/v1/apps/releases`, { method: 'POST', redirect: 'error', body: JSON.stringify({ download, signature, nightly: false }), headers: { 'Content-Type': 'application/json', Authorization: `Token ${token}` } })
   if (!r.ok) throw new PublishError(`The store refused the release (${await reason(r)})`)
 }

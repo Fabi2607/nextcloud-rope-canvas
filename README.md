@@ -53,16 +53,16 @@ In the [Nextcloud app store](https://nextcloudappstore.readthedocs.io/en/latest/
 
 For each release:
 
-1. Raise the version in `appinfo/info.xml` and `package.json` (`npm install` brings it into the lock file), describe it in `CHANGELOG.md`, merge it into `main` and push it.
-2. `./start.sh`
-3. `npm run release -- --publish` builds, signs and packs the app, runs the browser tests against that build, and asks. Then it pushes the tag, makes the release on Forgejo with the package attached, and enters it in the store. If it breaks off, run it again: it goes on where it stopped.
+1. Raise the version in `appinfo/info.xml` and `package.json` (`npm install` brings it into the lock file) and describe it in `CHANGELOG.md`. Run `./start.sh` and `npm test`, then merge it into `main`.
+2. On Forgejo, under Releases → New release, make a release with a new tag `v…` on `main`. Forgejo builds the package and attaches it as `ropecanvas-unsigned.tar.gz`. A tag that is pushed gets its release by itself, with the text from `CHANGELOG.md`.
+3. `npm run release` signs it, in the test Nextcloud of `./start.sh`. It downloads the package, checks that a build of the tag on this computer gives the same files, and asks. Then it attaches the signed `ropecanvas.tar.gz` to the release and enters it in the store. If it breaks off, run it again.
 
 It needs two tokens beside the key, in `~/.nextcloud/certificates`, each in a file that only you can read (`chmod 600`):
 
 - `forgejo.token`: from Settings → Applications on Forgejo, with write access to repositories
 - `store.token`: from https://apps.nextcloud.com/account/token
 
-Without `--publish` it uploads nothing: it leaves the signed package in `build/release/ropecanvas.tar.gz` and says what to enter where. The key stays on your computer in both cases. It is not in Forgejo on purpose: whoever has it can send code to every server with the app. `npm run test:scripts` tests the publishing against stand-ins for Forgejo and the store.
+The key is not on Forgejo on purpose: whoever has it can send code to every server with the app. `npm run test:scripts` tests the scripts against stand-ins for Forgejo and the store.
 
 The screenshots in the store come from `screenshots/` on `main`.
 

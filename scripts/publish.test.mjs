@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { after, beforeEach, test } from 'node:test'
-import { enter, forgejo, notesOf, sameAsSigned } from './publish.mjs'
+import { enter, fetched, forgejo, notesOf } from './publish.mjs'
 
 // Stands in for Forgejo and the store: it notes what it is asked, and keeps one release.
 const pack = Buffer.from('a package'), log = []
@@ -13,7 +13,7 @@ const server = createServer(async (q, a) => {
   log.push(`${q.method} ${path}`)
   if (path.startsWith('/team/app/releases/download/')) {
     assert.equal(q.headers.authorization, undefined)
-    return release?.draft === false ? a.end(release.data) : say(404, {})
+    return release?.data ? a.end(release.data) : say(404, {})
   }
   if (path === '/api/v1/apps/releases') {
     assert.equal(q.headers.authorization, 'Token store-secret')
@@ -24,12 +24,12 @@ const server = createServer(async (q, a) => {
   assert.equal(q.headers.authorization, 'token forge-secret')
   if (path === '/api/v1/repos/team/app') return say(200, { permissions: { push: true } })
   if (path === '/api/v1/repos/team/app/releases?limit=50') return say(200, release ? [release] : [])
-  if (path === '/api/v1/repos/team/app/releases') { release = { id: 7, ...JSON.parse(body) }; return say(201, release) }
+  if (path === '/api/v1/repos/team/app/releases') { release = { id: 7, assets: [], ...JSON.parse(body) }; return say(201, release) }
   if (path === '/api/v1/repos/team/app/releases/7/assets?name=app.tar.gz') {
     release.data = Buffer.from(await (await new Response(body, { headers: { 'Content-Type': q.headers['content-type'] } }).formData()).get('attachment').arrayBuffer())
+    release.assets.push({ name: 'app.tar.gz' })
     return say(201, {})
   }
-  if (path === '/api/v1/repos/team/app/releases/7' && q.method === 'PATCH') { Object.assign(release, JSON.parse(body)); return say(200, release) }
   say(404, {})
 })
 await new Promise((yes) => server.listen(0, '127.0.0.1', yes))
@@ -44,20 +44,14 @@ test('takes the notes of one version from the changelog', () => {
   assert.throws(() => notesOf(text, '1.2'), /says nothing about 1\.2\./)
 })
 
-test('publishes a release only once its package is attached', async () => {
+test('makes a release and attaches a package to it, once', async () => {
   assert.equal(await repo.mayWrite(), true)
   assert.equal(await repo.find('v1.2.0'), null)
-  await repo.publish('v1.2.0', 'App 1.2.0', '- New', 'app.tar.gz', pack)
-  assert.deepEqual(log.slice(2).map((x) => x.split(' ')[0]), ['POST', 'POST', 'PATCH'])
-  assert.equal(release.draft, false)
+  await assert.rejects(fetched(repo.download('v1.2.0', 'app.tar.gz')), /cannot be downloaded \(404\)/)
+  await repo.attach(await repo.create('v1.2.0', 'App 1.2.0', '- New'), 'app.tar.gz', pack)
   assert.equal(release.body, '- New')
-  assert.equal((await repo.find('v1.2.0')).id, 7)
-  await sameAsSigned(repo.download('v1.2.0', 'app.tar.gz'), pack)
-})
-
-test('stops where what is there is not what was signed', async () => {
-  release = { id: 7, tag_name: 'v1.2.0', draft: false, data: Buffer.from('something else') }
-  await assert.rejects(sameAsSigned(repo.download('v1.2.0', 'app.tar.gz'), pack), /not the package that was signed/)
+  assert.deepEqual(await fetched(repo.download('v1.2.0', 'app.tar.gz')), pack)
+  await assert.rejects(repo.attach(await repo.find('v1.2.0'), 'app.tar.gz', pack), /attached to v1\.2\.0 already/)
 })
 
 test('enters the release in the store, and says why it refuses one', async () => {
